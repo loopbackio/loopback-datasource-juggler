@@ -1,13 +1,20 @@
 'use strict';
 
 describe('DataAccessObject.find with referencesMany relations', function() {
-  let db, Post, Tag;
+  let db, Post, connector;
+  let interceptedQuery;
+  let originalAllDescriptor;
 
   before(function() {
-    /* global getSchema:false, connectorCapabilities:false */
+    /* global getSchema:false */
     db = getSchema();
 
-    Tag = db.define('Tag', {
+    db.define('Tag', {
+      id: {type: Number, id: true},
+      name: String,
+    });
+
+    db.define('Category', {
       id: {type: Number, id: true},
       name: String,
     });
@@ -16,12 +23,18 @@ describe('DataAccessObject.find with referencesMany relations', function() {
       id: {type: Number, id: true},
       title: String,
       tagIds: {type: Array, sqliteType: 'JSON'},
+      categoryIds: {type: Array, sqliteType: 'JSON'},
     }, {
       relations: {
         tags: {
           type: 'referencesMany',
-          model: 'Tags',
+          model: 'Tag',
           keyFrom: 'tagIds',
+        },
+        categories: {
+          type: 'referencesMany',
+          model: 'Category',
+          keyFrom: 'categoryIds',
         },
       },
     });
@@ -29,54 +42,142 @@ describe('DataAccessObject.find with referencesMany relations', function() {
 
   beforeEach(async function() {
     await db.automigrate();
+
+    connector = db.connector;
+    interceptedQuery = undefined;
   });
 
-  it('mutates {inq: [...] } to {jsonContains: [...] } for referencesMany keyFrom fields', async function() {
-    const connector = db.connector;
-    let interceptedQuery;
+  afterEach(function() {
+    if (originalAllDescriptor) {
+      Object.defineProperty(connector, 'all', originalAllDescriptor);
+    } else {
+      delete connector.all;
+    }
 
-    // Stub connector.all to inspect the processed query
+    originalAllDescriptor = undefined;
+  });
+
+  function interceptConnectorAll() {
+    originalAllDescriptor = Object.getOwnPropertyDescriptor(
+      connector,
+      'all',
+    );
+
     connector.all = function(model, query, options, cb) {
       interceptedQuery = query;
       cb(null, []);
     };
+  }
+  it('transforms inq conditions on referencesMany properties', async function() {
+    interceptConnectorAll();
 
-    const query = {where: {tagIds: {inq: [1, 2]}}};
+    const query = {
+      where: {
+        tagIds: {inq: [1, 2]},
+      },
+    };
 
     await Post.find(query, {model: Post});
-    interceptedQuery.should.deepEqual({where: {tagIds: {jsonContains: [1, 2]}}});
+
+    interceptedQuery.should.deepEqual({
+      where: {
+        tagIds: {jsonContains: [1, 2]},
+      },
+    });
   });
+  it('transforms multiple referencesMany properties', async function() {
+    interceptConnectorAll();
 
-  it('does not mutate non-inq operators on referencesMany keyFrom fields', async function() {
-    const connector = db.connector;
-    let interceptedQuery;
-
-    connector.all = function(model, query, options, cb) {
-      interceptedQuery = query;
-      cb(null, []);
+    const query = {
+      where: {
+        tagIds: {inq: [1, 2]},
+        categoryIds: {inq: [3, 4]},
+      },
     };
-
-    const query = {where: {tagIds: {eq: [1, 2]}}};
 
     await Post.find(query, {model: Post});
 
-    interceptedQuery.should.deepEqual({where: {tagIds: {eq: [1, 2]}}});
+    interceptedQuery.should.deepEqual({
+      where: {
+        tagIds: {jsonContains: [1, 2]},
+        categoryIds: {jsonContains: [3, 4]},
+      },
+    });
   });
+  it('transforms nested and/or conditions', async function() {
+    interceptConnectorAll();
 
-  it('handles queries without options.model gracefully without throwing', async function() {
-    const connector = db.connector;
-    let interceptedQuery;
-
-    connector.all = function(model, query, options, cb) {
-      interceptedQuery = query;
-      cb(null, []);
+    const query = {
+      where: {
+        and: [
+          {tagIds: {inq: [1, 2]}},
+          {
+            or: [
+              {categoryIds: {inq: [3, 4]}},
+              {title: 'Example'},
+            ],
+          },
+        ],
+      },
     };
 
-    const query = {where: {tagIds: {inq: [1, 2]}}};
+    await Post.find(query, {model: Post});
 
-    // Calling without options.model
+    interceptedQuery.should.deepEqual({
+      where: {
+        and: [
+          {tagIds: {jsonContains: [1, 2]}},
+          {
+            or: [
+              {categoryIds: {jsonContains: [3, 4]}},
+              {title: 'Example'},
+            ],
+          },
+        ],
+      },
+    });
+  });
+  it('does not transform inq conditions on non-referencesMany properties', async function() {
+    interceptConnectorAll();
+
+    const query = {
+      where: {
+        title: {inq: ['First', 'Second']},
+      },
+    };
+
+    await Post.find(query, {model: Post});
+
+    interceptedQuery.should.deepEqual(query);
+  });
+  it('does not transform non-inq operators on referencesMany properties', async function() {
+    interceptConnectorAll();
+
+    const query = {
+      where: {
+        tagIds: {eq: [1, 2]},
+      },
+    };
+
+    await Post.find(query, {model: Post});
+
+    interceptedQuery.should.deepEqual(query);
+  });
+  it('handles queries without options.model gracefully', async function() {
+    interceptConnectorAll();
+
+    const query = {
+      where: {
+        tagIds: {inq: [1, 2]},
+      },
+    };
+
     await Post.find(query);
 
-    interceptedQuery.should.deepEqual({where: {tagIds: {jsonContains: [1, 2]}}});
+    interceptedQuery.should.deepEqual({
+      where: {
+        tagIds: {jsonContains: [1, 2]},
+      },
+    });
   });
 });
