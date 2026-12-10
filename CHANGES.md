@@ -1,3 +1,27 @@
+2026-12-10, Version 7.0.6
+=========================
+
+ * chore: update dependency minimatch to v11 [security] (renovate[bot])
+
+ * chore: update dependency @types/node to ^24.19.5 (renovate[bot])
+
+ * chore: update dependency node to v26.15.0 (renovate[bot])
+
+ * chore: update dependency qs to ^6.17.2 (renovate[bot])
+
+ * chore: lock file maintenance (renovate[bot])
+
+ * chore: update actions/setup-node action to v7.2.0 (renovate[bot])
+
+ * chore: update dependency node to v26.14.0 (renovate[bot])
+
+ * chore: update commitlint monorepo to ^21.3.0 (renovate[bot])
+
+ * chore: update dependency @types/node to ^24.19.4 (renovate[bot])
+
+ * chore: update dependency loopback-connector to ^8.0.5 (renovate[bot])
+
+
 2026-11-12, Version 7.0.5
 =========================
 
